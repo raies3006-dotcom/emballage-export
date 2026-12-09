@@ -57,6 +57,13 @@ input:focus,button:focus-visible{outline:3px solid var(--kraft);outline-offset:1
 .row b{font-size:17px}
 .meta{color:var(--mut);font-size:14px}
 .row a{display:inline-block;margin:6px 12px 0 0;color:var(--ink);font-size:14px}
+.hint{color:var(--mut);font-size:13px;margin-top:6px}
+select{width:100%;padding:12px;border:1.5px solid var(--line);border-radius:10px;font:inherit;background:#fff}
+#combo{margin-top:6px}
+.who{font-size:14px;color:var(--ink);font-weight:600}
+.thumbs{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.thumbs a{margin:0;display:block;width:72px;height:72px;border-radius:8px;overflow:hidden;border:1px solid var(--line);background:var(--kraft-l)}
+.thumbs img{width:100%;height:100%;object-fit:cover;display:block}
 .empty{color:var(--mut);text-align:center;padding:24px 0}
 </style>
 </head>
@@ -74,16 +81,22 @@ input:focus,button:focus-visible{outline:3px solid var(--kraft);outline-offset:1
 
   <section id="pNew">
     <form id="f" autocomplete="off">
+      <label for="opSel">Emballé par</label>
+      <select id="opSel" required></select>
+      <input type="text" id="opTxt" placeholder="Votre nom" hidden>
       <label for="article">ARTICLE</label>
-      <input type="text" id="article" required autocapitalize="characters">
-      <label for="bci">N°BCI</label>
-      <input type="text" id="bci" required autocapitalize="characters">
-      <label for="of">N°OF</label>
-      <input type="text" id="of" required autocapitalize="characters">
+      <input type="text" id="article" list="articles" required autocapitalize="characters" placeholder="Choisir ou taper l'ARTICLE">
+      <datalist id="articles"></datalist>
+      <select id="combo" hidden aria-label="Choisir N°BCI / N°OF"></select>
+      <label for="bci">N°BCI <small>(rempli automatiquement)</small></label>
+      <input type="text" id="bci" autocapitalize="characters">
+      <label for="of">N°OF <small>(rempli automatiquement)</small></label>
+      <input type="text" id="of" autocapitalize="characters">
       <label for="date">Date d'emballage</label>
       <input type="date" id="date" required>
       <label>Photos <small>(3 maximum)</small></label>
       <div class="photos" id="photos"></div>
+      <div class="hint">Appareil photo ou galerie du téléphone. <button type="button" class="link" id="reloadLists">Actualiser les listes</button></div>
       <button class="send" id="send" type="submit">Enregistrer</button>
       <div id="msg" role="status"></div>
       <div class="queue" id="queue"></div>
@@ -95,6 +108,7 @@ input:focus,button:focus-visible{outline:3px solid var(--kraft);outline-offset:1
       <div class="filters">
         <div><label for="dFrom">Du</label><input type="date" id="dFrom"></div>
         <div><label for="dTo">Au</label><input type="date" id="dTo"></div>
+        <div class="full"><label for="fOp">Emballé par</label><select id="fOp"><option value="">Tous</option></select></div>
         <div class="full"><label for="q">Recherche</label><input type="search" id="q" placeholder="ARTICLE, N°BCI ou N°OF"></div>
       </div>
       <button type="button" class="link" id="reset">Réinitialiser les filtres</button>
@@ -110,7 +124,7 @@ input:focus,button:focus-visible{outline:3px solid var(--kraft);outline-offset:1
 
 <script>
 // ====== Collez ici l'URL de l'application web Google Apps Script (finit par /exec) ======
-const API_URL = 'https://script.google.com/macros/s/AKfycbyzTQomeAkXUiLoTScRqT6kvldT7E-3Jh5cB92pH6fPOhODf9E9pGGUm6-ho4k3zLMI/exec';
+const API_URL = 'https://script.google.com/macros/s/AKfycbyMR5Cmb0fxAnyev3-zetATcyf_lc1XJvwudtPq8lEC71YCkbmbw2PQiVxagkJhLLI_/exec';
 // ======================================================================================
 
 const $ = id => document.getElementById(id);
@@ -151,8 +165,8 @@ function buildSlots() {
       const rm = document.createElement('button'); rm.type = 'button'; rm.className = 'rm'; rm.textContent = '×'; rm.setAttribute('aria-label', 'Supprimer la photo');
       rm.onclick = () => { photos[i] = null; buildSlots(); }; s.appendChild(rm);
     } else {
-      s.appendChild(document.createTextNode('📷 Photo ' + (i + 1)));
-      const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.setAttribute('capture', 'environment');
+      s.appendChild(document.createTextNode('📷 Photo ' + (i + 1) + ' (appareil/galerie)'));
+      const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
       inp.onchange = async () => { if (inp.files[0]) { photos[i] = await compress(inp.files[0]); buildSlots(); } };
       s.appendChild(inp);
     }
@@ -173,6 +187,49 @@ function compress(file) {
     img.onerror = rej; img.src = url;
   });
 }
+
+/* ---------- Listes (ARTICLE / opérateurs) ---------- */
+let LISTS = { articles: [], operators: [] };
+try { LISTS = JSON.parse(localStorage.getItem('lists') || '') || LISTS; } catch (e) {}
+
+function fillLists() {
+  const dl = $('articles'); dl.innerHTML = '';
+  [...new Set(LISTS.articles.map(a => a.article))].forEach(n => { const o = document.createElement('option'); o.value = n; dl.appendChild(o); });
+  const sel = $('opSel'), txt = $('opTxt'), saved = localStorage.getItem('op') || '';
+  sel.innerHTML = '';
+  if (LISTS.operators.length) {
+    const ph = document.createElement('option'); ph.value = ''; ph.textContent = '— Choisir votre nom —'; sel.appendChild(ph);
+    LISTS.operators.forEach(n => { const o = document.createElement('option'); o.value = n; o.textContent = n; sel.appendChild(o); });
+    sel.hidden = false; sel.required = true; txt.hidden = true; txt.required = false;
+    if (LISTS.operators.includes(saved)) sel.value = saved;
+  } else {
+    sel.hidden = true; sel.required = false; txt.hidden = false; txt.required = true; txt.value = saved;
+  }
+}
+async function loadLists() {
+  if (noApi() || !navigator.onLine) return;
+  try {
+    const r = await fetch(API_URL + '?action=lists'); const j = await r.json();
+    if (j.ok) { LISTS = { articles: j.articles || [], operators: j.operators || [] }; localStorage.setItem('lists', JSON.stringify(LISTS)); fillLists(); }
+  } catch (e) {}
+}
+function getOp() { return ($('opSel').hidden ? $('opTxt').value : $('opSel').value).trim(); }
+
+function onArticle() {
+  const v = $('article').value.trim().toLowerCase(), combo = $('combo');
+  const m = LISTS.articles.filter(a => a.article.toLowerCase() === v);
+  if (!m.length) { combo.hidden = true; return; }
+  $('bci').value = m[0].bci; $('of').value = m[0].of;
+  if (m.length > 1) {
+    combo.innerHTML = '';
+    m.forEach((x, i) => { const o = document.createElement('option'); o.value = i; o.textContent = `N°BCI ${x.bci || '—'}  |  N°OF ${x.of || '—'}`; combo.appendChild(o); });
+    combo.onchange = () => { const x = m[combo.value]; $('bci').value = x.bci; $('of').value = x.of; };
+    combo.hidden = false;
+  } else combo.hidden = true;
+}
+$('article').addEventListener('input', onArticle);
+$('article').addEventListener('change', onArticle);
+$('reloadLists').onclick = loadLists;
 
 /* ---------- Réseau ---------- */
 async function post(rec) {
@@ -195,8 +252,11 @@ async function showQueue() {
 $('f').addEventListener('submit', async ev => {
   ev.preventDefault();
   if (noApi()) { msg("Collez d'abord l'URL Apps Script dans index.html", 'err'); return; }
+  const op = getOp();
+  if (!op) { msg('Choisissez le nom de la personne qui a emballé', 'err'); return; }
+  localStorage.setItem('op', op);
   const rec = {
-    id: uid(), date: $('date').value,
+    id: uid(), date: $('date').value, operator: op,
     article: $('article').value.trim(), bci: $('bci').value.trim(), of: $('of').value.trim(),
     photos: photos.filter(Boolean)
   };
@@ -210,7 +270,8 @@ $('f').addEventListener('submit', async ev => {
     msg("Sauvegardé sur le téléphone. Il sera envoyé dès le retour d'Internet.", 'info');
   }
   $('send').disabled = false;
-  $('article').value = ''; photos = [null, null, null]; buildSlots(); $('article').focus();
+  $('article').value = ''; $('bci').value = ''; $('of').value = ''; $('combo').hidden = true;
+  photos = [null, null, null]; buildSlots(); $('article').focus();
   showQueue();
 });
 
@@ -234,9 +295,18 @@ function filtered() {
   const t = $('q').value.trim().toLowerCase(), a = $('dFrom').value, b = $('dTo').value;
   return rows.filter(r =>
     (!t || [r.article, r.bci, r.of].join(' ').toLowerCase().includes(t)) &&
-    (!a || r.date >= a) && (!b || r.date <= b));
+    (!a || r.date >= a) && (!b || r.date <= b) && (!$('fOp').value || r.operator === $('fOp').value));
 }
+function fillOpFilter() {
+  const sel = $('fOp'), cur = sel.value;
+  const names = [...new Set([...LISTS.operators, ...rows.map(r => r.operator).filter(Boolean)])].sort();
+  sel.innerHTML = '<option value="">Tous</option>';
+  names.forEach(n => { const o = document.createElement('option'); o.value = n; o.textContent = n; sel.appendChild(o); });
+  sel.value = names.includes(cur) ? cur : '';
+}
+function driveId(u) { const m = String(u).match(/\/d\/([^/?]+)/) || String(u).match(/[?&]id=([^&]+)/); return m ? m[1] : ''; }
 function renderList() {
+  fillOpFilter();
   const box = $('list'); box.innerHTML = '';
   shown = filtered();
   $('count').textContent = shown.length + ' enregistrement(s)' + (shown.length !== rows.length ? ' sur ' + rows.length : '');
@@ -245,14 +315,24 @@ function renderList() {
   shown.forEach(r => {
     const d = document.createElement('div'); d.className = 'row';
     const b = document.createElement('b'); b.textContent = r.article; d.appendChild(b);
-    const m = document.createElement('div'); m.className = 'meta'; m.textContent = `N°BCI ${r.bci}  |  N°OF ${r.of}  |  ${fr(r.date)}`; d.appendChild(m);
-    r.photos.forEach((u, i) => { const a = document.createElement('a'); a.href = u; a.target = '_blank'; a.rel = 'noopener'; a.textContent = '📷 Photo ' + (i + 1); d.appendChild(a); });
+    const m = document.createElement('div'); m.className = 'meta'; m.textContent = `N°BCI ${r.bci || '—'}  |  N°OF ${r.of || '—'}  |  ${fr(r.date)}`; d.appendChild(m);
+    const w = document.createElement('div'); w.className = 'who'; w.textContent = 'Emballé par : ' + (r.operator || '—'); d.appendChild(w);
+    if (r.photos.length) {
+      const t = document.createElement('div'); t.className = 'thumbs';
+      r.photos.forEach((u, i) => {
+        const a = document.createElement('a'); a.href = u; a.target = '_blank'; a.rel = 'noopener'; a.setAttribute('aria-label', 'Photo ' + (i + 1));
+        const im = document.createElement('img'); im.loading = 'lazy'; im.alt = 'Photo ' + (i + 1);
+        const id = driveId(u); im.src = id ? `https://drive.google.com/thumbnail?id=${id}&sz=w300` : u;
+        a.appendChild(im); t.appendChild(a);
+      });
+      d.appendChild(t);
+    }
     box.appendChild(d);
   });
 }
-['q', 'dFrom', 'dTo'].forEach(id => $(id).addEventListener('input', renderList));
-$('reset').onclick = () => { $('q').value = ''; $('dFrom').value = ''; $('dTo').value = ''; renderList(); };
-$('refresh').onclick = loadList;
+['q', 'dFrom', 'dTo', 'fOp'].forEach(id => $(id).addEventListener('input', renderList));
+$('reset').onclick = () => { $('q').value = ''; $('dFrom').value = ''; $('dTo').value = ''; $('fOp').value = ''; renderList(); };
+$('refresh').onclick = () => { loadList(); loadLists(); };
 
 /* ---------- Export PDF ---------- */
 function loadScript(src) {
@@ -263,19 +343,20 @@ async function exportPdf() {
   try {
     if (!window.jspdf) await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
     if (!(window.jspdf && window.jspdf.jsPDF.API.autoTable)) await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js');
-    const doc = new window.jspdf.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+    const doc = new window.jspdf.jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
     const a = $('dFrom').value, b = $('dTo').value;
     doc.setFontSize(16); doc.setTextColor(20, 40, 75); doc.text('Emballage Export', 14, 15);
     doc.setFontSize(10); doc.setTextColor(90);
+    const opf = $('fOp').value ? `   |   Emballé par : ${$('fOp').value}` : '';
     const per = (a || b) ? `Période : ${a ? fr(a) : '…'} au ${b ? fr(b) : '…'}` : 'Période : tout l\'historique';
-    doc.text(per + `   |   ${shown.length} enregistrement(s)   |   Édité le ${fr(todayStr())}`, 14, 21);
-    const body = shown.map(r => [fr(r.date), r.article, r.bci, r.of, r.photos.map((_, i) => 'Photo ' + (i + 1)).join('  ')]);
+    doc.text(per + `   |   ${shown.length} enregistrement(s)${opf}   |   Édité le ${fr(todayStr())}`, 14, 21);
+    const body = shown.map(r => [fr(r.date), r.article, r.bci, r.of, r.operator || '', r.photos.map((_, i) => 'Photo ' + (i + 1)).join('  ')]);
     doc.autoTable({
-      startY: 26, head: [['Date', 'ARTICLE', 'N°BCI', 'N°OF', 'Photos (liens)']], body,
+      startY: 26, head: [['Date', 'ARTICLE', 'N°BCI', 'N°OF', 'Emballé par', 'Photos (liens)']], body,
       styles: { fontSize: 9, cellPadding: 2 }, headStyles: { fillColor: [20, 40, 75] },
-      columnStyles: { 0: { cellWidth: 24 }, 4: { cellWidth: 42 } },
+      columnStyles: { 0: { cellWidth: 24 }, 4: { cellWidth: 40 }, 5: { cellWidth: 45 } },
       didDrawCell: d => {
-        if (d.section === 'body' && d.column.index === 4) {
+        if (d.section === 'body' && d.column.index === 5) {
           const r = shown[d.row.index]; let x = d.cell.x + 2;
           r.photos.forEach((u, i) => {
             const w = doc.getTextWidth('Photo ' + (i + 1)) ;
@@ -285,7 +366,7 @@ async function exportPdf() {
       }
     });
     const n = doc.getNumberOfPages();
-    for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setFontSize(8); doc.setTextColor(120); doc.text(`Page ${i}/${n}`, 195, 290, { align: 'right' }); }
+    for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setFontSize(8); doc.setTextColor(120); doc.text(`Page ${i}/${n}`, 283, 203, { align: 'right' }); }
     const name = `emballage-export_${a || 'debut'}_${b || todayStr()}.pdf`;
     const blob = doc.output('blob'), file = new File([blob], name, { type: 'application/pdf' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
@@ -307,8 +388,8 @@ function tab(n) {
 }
 $('t1').onclick = () => tab(1); $('t2').onclick = () => tab(2);
 $('date').value = todayStr();
-buildSlots(); updNet(); showQueue(); flush();
-addEventListener('online', () => { updNet(); flush(); }); addEventListener('offline', updNet);
+buildSlots(); fillLists(); loadLists(); updNet(); showQueue(); flush();
+addEventListener('online', () => { updNet(); flush(); loadLists(); }); addEventListener('offline', updNet);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 </script>
 </body>
