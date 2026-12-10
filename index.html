@@ -129,13 +129,14 @@ select{width:100%;padding:12px;border:1.5px solid var(--line);border-radius:10px
 
 <script>
 // ====== Collez ici l'URL de l'application web Google Apps Script (finit par /exec) ======
-const API_URL = 'https://script.google.com/macros/s/AKfycbzj7kGnWBvxLMLUksoecNjx34BqZCc6nQowdv5f6JWLuSjYyffSRtx415_q1TH5dOcf/exec';
+const API_URL = 'https://script.google.com/macros/s/AKfycbwQg0JxpwktwwMxAS9OG4LcP_yomgDYUKN98oxM1bY6ZSFJq_tP-HNsBT00Jhbv_WdJ/exec';
 // ======================================================================================
 
 const $ = id => document.getElementById(id);
 const MAX_PHOTOS = 3, MAX_SIDE = 1280, QUALITY = 0.72;
 let photos = [null, null, null];
 const noApi = () => API_URL.startsWith('PASTE');
+const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
 /* ---------- File d'attente hors ligne (IndexedDB) ---------- */
 const dbp = new Promise((res, rej) => {
@@ -376,7 +377,7 @@ async function exportPdf() {
     for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setFontSize(8); doc.setTextColor(120); doc.text(`Page ${i}/${n}`, 283, 203, { align: 'right' }); }
     const name = `emballage-export_${a || 'debut'}_${b || todayStr()}.pdf`;
     const blob = doc.output('blob'), file = new File([blob], name, { type: 'application/pdf' });
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    if (isMobile && navigator.canShare && navigator.canShare({ files: [file] })) {
       try { await navigator.share({ files: [file], title: 'Emballage Export' }); }
       catch (e) { if (e.name !== 'AbortError') doc.save(name); }
     } else doc.save(name);
